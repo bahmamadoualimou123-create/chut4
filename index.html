@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta property="og:title" content="Chute 4 : à toi de jouer !">
+<title>Chute 4</title>
+<style>
+:root{--bg:#eef6f4;--tx:#10312f;--bd:#0f6b63;--h:#d7ebe7;--a:#d6245c;--b:#f59a0b;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0c1f1e;--tx:#e8f5f2;--h:#0c1f1e;color-scheme:dark}}
+body{margin:0;background:var(--bg);color:var(--tx);font:17px system-ui,sans-serif;text-align:center}
+main{max-width:430px;margin:auto;padding:16px}
+h1{margin:4px 0;font-size:2rem}
+#grid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;background:var(--bd);padding:8px;border-radius:14px}
+#grid button{aspect-ratio:1;border:0;border-radius:50%;background:var(--h);padding:0}
+#grid button.a{background:var(--a)}
+#grid button.b{background:var(--b)}
+#grid .new{animation:drop .45s ease-in}
+#grid .win{box-shadow:0 0 0 4px #fff}
+@keyframes drop{from{transform:translateY(-300px)}}
+.act{font:inherit;font-weight:700;border:0;border-radius:10px;padding:12px 16px;margin:5px;background:var(--bd);color:#fff}
+input{font:inherit;width:100%;box-sizing:border-box;padding:10px;margin-top:14px;border-radius:10px;border:2px solid var(--bd);background:transparent;color:inherit}
+</style>
+</head>
+<body>
+<main>
+<h1>Chute 4</h1>
+<p id="msg" aria-live="polite"></p>
+<div id="grid"></div>
+<p>
+<button class="act" id="send">Envoyer sur WhatsApp</button>
+<button class="act" id="undo">Annuler</button>
+<button class="act" id="fresh">Nouvelle partie</button>
+</p>
+<input id="paste" placeholder="Coller ici le message reçu">
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let gid, moves, pending, board, winner, animate;
+const newId = () => Math.random().toString(36).slice(2, 8);
+const role = v => { try { if (v !== undefined) localStorage.setItem('c4' + gid, v);
+  return localStorage.getItem('c4' + gid); } catch (e) { return null; } };
+
+// Rejoue les coups (colonnes 0 à 6) et cherche 4 alignés
+function replay(list) {
+  const b = Array.from({length: 6}, () => Array(7).fill(''));
+  let win = null;
+  for (let i = 0; i < list.length; i++) {
+    const c = +list[i];
+    let r = 5;
+    while (r >= 0 && b[r][c]) r--;
+    if (r < 0 || win) return null; // coup impossible
+    const p = i % 2 ? 'b' : 'a';
+    b[r][c] = p;
+    for (const [dr, dc] of [[0,1],[1,0],[1,1],[1,-1]]) {
+      const line = [[r, c]];
+      for (const s of [1, -1])
+        for (let k = 1; b[r+dr*k*s]?.[c+dc*k*s] === p; k++) line.push([r+dr*k*s, c+dc*k*s]);
+      if (line.length >= 4) win = {p, line};
+    }
+  }
+  return {b, win};
+}
+
+function load(text) {
+  const m = text.match(/g=([a-z0-9]+)&m=([0-6]*)/);
+  if (!m || !replay(m[2])) return false;
+  gid = m[1]; moves = m[2]; pending = false; animate = true;
+  draw();
+  return true;
+}
+
+function draw() {
+  ({b: board, win: winner} = replay(moves));
+  const turn = moves.length % 2;               // 0 = rouge, 1 = orange
+  const mine = role();
+  const waiting = !pending && mine !== null && +mine !== turn;
+  const over = winner || moves.length === 42;
+  const names = ['rouge', 'orange'];
+  let last = null;
+  if (moves) {
+    const c = +moves.at(-1);
+    last = [board.findIndex(row => row[c]), c];
+  }
+  $('grid').innerHTML = '';
+  board.forEach((row, r) => row.forEach((v, c) => {
+    const el = document.createElement('button');
+    el.className = v;
+    el.setAttribute('aria-label', 'Colonne ' + (c + 1));
+    if (animate && last && last[0] === r && last[1] === c) el.classList.add('new');
+    if (winner?.line.some(([y, x]) => y === r && x === c)) el.classList.add('win');
+    el.onclick = () => {
+      if (pending || waiting || over || board[0][c]) return;
+      moves += c; pending = true; animate = true; draw();
+    };
+    $('grid').append(el);
+  }));
+  animate = false;
+  $('msg').textContent =
+    winner ? `Les ${names[winner.p === 'a' ? 0 : 1]}s gagnent !` + (pending ? ' Envoie le résultat.' : '')
+    : over ? 'Match nul.'
+    : pending ? 'Envoie ton coup à ton adversaire.'
+    : waiting ? 'En attente : ouvre le prochain message de ton adversaire.'
+    : `À toi, tu joues les ${names[turn]}s.`;
+  $('send').hidden = !moves;
+  $('undo').hidden = !pending;
+}
+
+$('send').onclick = () => {
+  if (pending) role((moves.length - 1) % 2);
+  pending = false;
+  const code = `g=${gid}&m=${moves}`;
+  const body = location.protocol.startsWith('http')
+    ? location.href.split('#')[0] + '#' + code
+    : code;
+  draw();
+  location.href = 'https://wa.me/?text=' + encodeURIComponent('Chute 4, à toi ! ' + body);
+};
+$('undo').onclick = () => { moves = moves.slice(0, -1); pending = false; draw(); };
+$('fresh').onclick = () => { gid = newId(); moves = ''; pending = false; history.replaceState(null, '', location.pathname); draw(); };
+$('paste').oninput = e => { if (load(e.target.value)) e.target.value = ''; };
+onhashchange = () => load(location.hash);
+
+if (!load(location.hash)) { gid = newId(); moves = ''; draw(); }
+</script>
+</body>
+</html>
